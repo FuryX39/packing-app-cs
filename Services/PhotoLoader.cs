@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using SkiaSharp;
 
 namespace WarehousePacking.Services;
 
@@ -75,8 +76,12 @@ public sealed class PhotoLoader(Dispatcher dispatcher)
     }
 
     /// Frozen so it can be produced off the UI thread and shared between rows.
+    /// Ozon and Wildberries often serve WebP (even from a .jpg URL). WPF cannot
+    /// decode it, so those bytes go through Skia and come back as PNG.
     public static ImageSource? Decode(byte[] data, int decodeWidth = 0)
     {
+        if (IsWebp(data))
+            return DecodeWebp(data, decodeWidth);
         try
         {
             var bmp = new BitmapImage();
@@ -89,6 +94,61 @@ public sealed class PhotoLoader(Dispatcher dispatcher)
             bmp.EndInit();
             bmp.Freeze();
             return bmp;
+        }
+        catch { return null; }
+    }
+
+    private static bool IsWebp(byte[] data)
+    {
+        return data.Length >= 12
+            && data[0] == (byte)'R'
+            && data[1] == (byte)'I'
+            && data[2] == (byte)'F'
+            && data[3] == (byte)'F'
+            && data[8] == (byte)'W'
+            && data[9] == (byte)'E'
+            && data[10] == (byte)'B'
+            && data[11] == (byte)'P';
+    }
+
+    private static ImageSource? DecodeWebp(byte[] data, int decodeWidth)
+    {
+        try
+        {
+            using var bitmap = SKBitmap.Decode(data);
+            if (bitmap == null || bitmap.Width <= 0 || bitmap.Height <= 0)
+                return null;
+            SKBitmap? resized = null;
+            try
+            {
+                var image = bitmap;
+                if (decodeWidth > 0 && bitmap.Width > decodeWidth)
+                {
+                    var height = Math.Max(1, bitmap.Height * decodeWidth / bitmap.Width);
+                    resized = bitmap.Resize(
+                        new SKImageInfo(decodeWidth, height),
+                        new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None));
+                    if (resized != null)
+                        image = resized;
+                }
+                using var skImage = SKImage.FromBitmap(image);
+                using var encoded = skImage.Encode(SKEncodedImageFormat.Png, 90);
+                if (encoded == null)
+                    return null;
+                var png = encoded.ToArray();
+                var bmp = new BitmapImage();
+                bmp.BeginInit();
+                bmp.CacheOption = BitmapCacheOption.OnLoad;
+                bmp.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
+                bmp.StreamSource = new MemoryStream(png);
+                bmp.EndInit();
+                bmp.Freeze();
+                return bmp;
+            }
+            finally
+            {
+                resized?.Dispose();
+            }
         }
         catch { return null; }
     }

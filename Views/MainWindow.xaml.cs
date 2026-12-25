@@ -105,6 +105,8 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<RemainingRow> _fboNewRemainingRows = [];
     private readonly ObservableCollection<FboOverviewGroupRow> _fboNewByProductRows = [];
     private readonly ObservableCollection<FboOverviewGroupRow> _fboNewByCargoRows = [];
+    private readonly List<FboOverviewGroupRow> _fboNewByProductAll = [];
+    private readonly List<FboOverviewGroupRow> _fboNewByCargoAll = [];
     private bool _fboNewOverviewOpen;
     private CancellationTokenSource? _fboNewOpenCts;
     private readonly DispatcherTimer _fboNewSelectTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };

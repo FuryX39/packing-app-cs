@@ -19,6 +19,7 @@ public sealed class AppConfig
     public string RefreshSeconds { get; set; } = "30";
     public string FbsSkipMpConfirm { get; set; } = "0";
     public string PeerPrintAcceptRaw { get; set; } = "1";
+    public string IntegrationToken { get; set; } = "";
 
     public string LabelPrinter => string.IsNullOrWhiteSpace(PrinterLabel) ? Printer : PrinterLabel;
     public string LabelSettings => string.IsNullOrWhiteSpace(PrintSettingsLabel) ? PrintSettings : PrintSettingsLabel;
@@ -104,6 +105,7 @@ public sealed class AppConfig
                 case "REFRESH_SECONDS": cfg.RefreshSeconds = value; break;
                 case "FBS_SKIP_MP_CONFIRM": cfg.FbsSkipMpConfirm = value; break;
                 case "PEER_PRINT_ACCEPT": cfg.PeerPrintAcceptRaw = value; break;
+                case "INTEGRATION_TOKEN": cfg.IntegrationToken = value; break;
             }
         }
         if (string.IsNullOrWhiteSpace(cfg.PrinterLabel))
@@ -134,6 +136,7 @@ public sealed class AppConfig
             $"REFRESH_SECONDS={Quote(RefreshSeconds)}",
             $"FBS_SKIP_MP_CONFIRM={Quote(FbsSkipMpConfirm)}",
             $"PEER_PRINT_ACCEPT={Quote(PeerPrintAcceptRaw)}",
+            $"INTEGRATION_TOKEN={Quote(IntegrationToken)}",
             "",
         };
         File.WriteAllText(path, string.Join('\n', lines), new UTF8Encoding(false));

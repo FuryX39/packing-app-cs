@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using WarehousePacking.Services;
@@ -13,6 +14,7 @@ public partial class MainWindow
     private int _lastRegularTabIndex;
     private int _productivityLoadVersion;
     private string _productivityPassword = "";
+    private readonly SellerHubEarnings _sellerHub = new();
     private DateTime _productivityMonth =
         new(DateTime.Today.Year, DateTime.Today.Month, 1);
 
@@ -83,15 +85,41 @@ public partial class MainWindow
 
         var loadVersion = ++_productivityLoadVersion;
         SetStatus("Загрузка выработки...");
-        var data = await _client.GetMyProductivityAsync(
-            _productivityPassword,
-            _productivityMonth.Year,
-            _productivityMonth.Month);
+        var year = _productivityMonth.Year;
+        var month = _productivityMonth.Month;
+        var dataTask = _client.GetMyProductivityAsync(_productivityPassword, year, month);
+        var hubTask = _sellerHub.ForUserAsync(_config.IntegrationToken, _userId, year, month);
+        await Task.WhenAll(dataTask, hubTask);
+        var data = dataTask.Result;
+        var hub = hubTask.Result;
         if (loadVersion != _productivityLoadVersion ||
             Tabs.SelectedIndex != ProductivityTabIndex)
             return;
 
         _productivityDays.Clear();
+        if (hub.HasAmount)
+        {
+            var hubPay = FormatPay(hub.Amount);
+            _productivityDays.Add(new ProductivityDayRow(
+                "Seller Hub",
+                0,
+                hubPay,
+                [
+                    new ProductivityTaskRow(
+                        "",
+                        "",
+                        0,
+                        "Seller Hub",
+                        "Начисление за месяц",
+                        0,
+                        hubPay,
+                        false,
+                        [],
+                        "",
+                        $"{hubPay} ₽"),
+                ],
+                $"{hubPay} ₽"));
+        }
         foreach (var day in data.Arr("days"))
         {
             var tasks = day.Arr("tasks")
@@ -115,13 +143,35 @@ public partial class MainWindow
         }
 
         ProductivityMonthText.Text = _productivityMonth.ToString("MMMM yyyy");
-        var totalPay = data.Str("total_pay");
+        var ownPay = data.Str("total_pay");
+        var hasOwnPay = !string.IsNullOrWhiteSpace(ownPay);
+        var totalPay = hasOwnPay || hub.HasAmount
+            ? FormatPay(ParsePay(ownPay) + (hub.HasAmount ? hub.Amount : 0))
+            : "";
         ProductivityTotalText.Text = string.IsNullOrWhiteSpace(totalPay)
             ? $"Всего: {data.Int("total_quantity")} шт."
             : $"Всего: {data.Int("total_quantity")} шт.  {totalPay} ₽";
         ProductivityEmptyText.Visibility =
             _productivityDays.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        SetStatus("Выработка загружена");
+        SetStatus(hub.Note.Length == 0
+            ? "Выработка загружена"
+            : $"Выработка загружена. {hub.Note}");
+    }
+
+    private static decimal ParsePay(string raw)
+    {
+        var text = (raw ?? "").Trim().Replace(" ", "").Replace("₽", "").Replace(',', '.');
+        return decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out var value)
+            ? value
+            : 0;
+    }
+
+    private static string FormatPay(decimal value)
+    {
+        var rounded = decimal.Round(value, 2, MidpointRounding.AwayFromZero);
+        return rounded == decimal.Truncate(rounded)
+            ? decimal.Truncate(rounded).ToString(CultureInfo.InvariantCulture)
+            : rounded.ToString("0.00", CultureInfo.InvariantCulture);
     }
 
     private void LockProductivity()
@@ -238,18 +288,24 @@ public sealed record ProductivityTaskRow(
     string PayText,
     bool HasOwnWork,
     IReadOnlyList<int> PackerUserIds,
-    string SharedFrom)
+    string SharedFrom,
+    string LineText = "")
 {
     public string QuantityText =>
-        string.IsNullOrWhiteSpace(PayText) ? $"{Quantity} шт." : $"{Quantity} шт.  {PayText} ₽";
+        !string.IsNullOrWhiteSpace(LineText)
+            ? LineText
+            : string.IsNullOrWhiteSpace(PayText) ? $"{Quantity} шт." : $"{Quantity} шт.  {PayText} ₽";
 }
 
 public sealed record ProductivityDayRow(
     string Date,
     int Quantity,
     string PayText,
-    IReadOnlyList<ProductivityTaskRow> Tasks)
+    IReadOnlyList<ProductivityTaskRow> Tasks,
+    string SummaryText = "")
 {
     public string QuantityText =>
-        string.IsNullOrWhiteSpace(PayText) ? $"{Quantity} шт." : $"{Quantity} шт.  {PayText} ₽";
+        !string.IsNullOrWhiteSpace(SummaryText)
+            ? SummaryText
+            : string.IsNullOrWhiteSpace(PayText) ? $"{Quantity} шт." : $"{Quantity} шт.  {PayText} ₽";
 }

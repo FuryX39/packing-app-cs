@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
@@ -1138,10 +1139,14 @@ public partial class MainWindow
 
     private void RenderFboNewOverview()
     {
-        _fboNewByProductRows.Clear();
-        _fboNewByCargoRows.Clear();
+        _fboNewByProductAll.Clear();
+        _fboNewByCargoAll.Clear();
         var job = _fboNewJob;
-        if (job is null) return;
+        if (job is null)
+        {
+            ApplyFboNewOverviewFilter();
+            return;
+        }
 
         var products = job.Arr("products");
         var boxes = job.Arr("boxes");
@@ -1166,11 +1171,12 @@ public partial class MainWindow
                 }
             }
             title = AppendDates(title, dates);
-            _fboNewByProductRows.Add(new FboOverviewGroupRow
+            _fboNewByProductAll.Add(new FboOverviewGroupRow
             {
                 Title = title,
                 Lines = lines,
                 EmptyText = "Пусто",
+                ProductBarcode = barcode,
             });
         }
 
@@ -1183,7 +1189,7 @@ public partial class MainWindow
         }
         foreach (var box in filled.Concat(empty))
         {
-            _fboNewByCargoRows.Add(new FboOverviewGroupRow
+            _fboNewByCargoAll.Add(new FboOverviewGroupRow
             {
                 Title = BoxTitle(box),
                 Lines = CargoProductLines(box),
@@ -1193,6 +1199,82 @@ public partial class MainWindow
                 CanUnassign = BoxHasItems(box),
             });
         }
+        ApplyFboNewOverviewFilter();
+    }
+
+    private void OnFboNewOverviewSearchChanged(object sender, TextChangedEventArgs e) =>
+        ApplyFboNewOverviewFilter();
+
+    private void OnFboNewOverviewTabChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!ReferenceEquals(e.Source, FboNewOverviewTabs))
+            return;
+        ApplyFboNewOverviewFilter();
+    }
+
+    private void ApplyFboNewOverviewFilter()
+    {
+        var query = (FboNewOverviewSearchBox?.Text ?? "").Trim();
+        var products = query.Length == 0
+            ? _fboNewByProductAll
+            : _fboNewByProductAll.Where(row => OverviewGroupMatches(row, query)).ToList();
+        var cargos = query.Length == 0
+            ? _fboNewByCargoAll
+            : _fboNewByCargoAll.Where(row => OverviewGroupMatches(row, query)).ToList();
+
+        ReplaceOverviewRows(_fboNewByProductRows, products);
+        ReplaceOverviewRows(_fboNewByCargoRows, cargos);
+        UpdateFboNewOverviewSearchHint(query, products.Count, cargos.Count);
+    }
+
+    private void UpdateFboNewOverviewSearchHint(string query, int productHits, int cargoHits)
+    {
+        if (FboNewOverviewSearchBox is null)
+            return;
+        if (query.Length == 0)
+        {
+            FboNewOverviewSearchBox.ToolTip =
+                "Поиск по коробам или товарам — совпадение в любой части текста";
+            return;
+        }
+        var onProducts = FboNewOverviewTabs?.SelectedIndex == 0;
+        var hits = onProducts ? productHits : cargoHits;
+        var scope = onProducts ? "товаров" : "грузомест";
+        FboNewOverviewSearchBox.ToolTip = $"Найдено {hits} {scope}";
+    }
+
+    private static void ReplaceOverviewRows(
+        ObservableCollection<FboOverviewGroupRow> target,
+        IReadOnlyList<FboOverviewGroupRow> rows)
+    {
+        target.Clear();
+        foreach (var row in rows)
+            target.Add(row);
+    }
+
+    private static bool OverviewGroupMatches(FboOverviewGroupRow row, string query)
+    {
+        if (ContainsIgnoreCase(row.Title, query) ||
+            ContainsIgnoreCase(row.BoxCode, query) ||
+            ContainsIgnoreCase(row.ProductBarcode, query) ||
+            ContainsIgnoreCase(row.PalletCode, query))
+            return true;
+        foreach (var line in row.Lines)
+        {
+            if (ContainsIgnoreCase(line.Text, query) ||
+                ContainsIgnoreCase(line.BoxCode, query) ||
+                ContainsIgnoreCase(line.ProductBarcode, query) ||
+                ContainsIgnoreCase(line.PalletCode, query))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool ContainsIgnoreCase(string? haystack, string needle)
+    {
+        if (string.IsNullOrEmpty(haystack) || string.IsNullOrEmpty(needle))
+            return false;
+        return haystack.Contains(needle, StringComparison.OrdinalIgnoreCase);
     }
 
     private static string BoxTitle(JsonMap box)
